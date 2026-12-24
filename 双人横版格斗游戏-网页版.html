@@ -109,6 +109,8 @@ input.code:focus{border-color:var(--cyan)}
 .seg button{background:var(--panel2);border:2px solid var(--line);color:var(--txt);border-radius:99px;padding:9px 18px;font-weight:800;font-size:15px;min-height:44px}
 .seg button.sel{border-color:var(--gold);color:var(--gold);box-shadow:0 0 16px rgba(255,211,77,.4)}
 .aiPanel .hint{color:var(--dim);font-size:13px}
+.speedPanel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:14px}
+.speedPanel .lab{font-weight:800}.speedPanel .hint{color:var(--dim);font-size:13px}
 #rotateTip{display:none;position:fixed;top:6px;left:6px;z-index:96;background:rgba(8,10,22,.78);border:1px solid rgba(255,211,77,.6);color:#ffe9a8;border-radius:99px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;white-space:nowrap;animation:tipfade .6s ease 3s forwards}
 @keyframes tipfade{to{opacity:0;visibility:hidden}}
 #result .box{max-width:560px}
@@ -131,6 +133,7 @@ input.code:focus{border-color:var(--cyan)}
  .muteBtn{right:auto;left:12px;top:12px;padding:7px 13px}
  .mode{min-height:0;padding:12px}.mode .t{font-size:18px}.mode .d{font-size:12px}
  #scr-menu .panel{display:none}
+ .speedPanel{margin-top:10px;padding:9px 12px}
  .battlebar{margin-bottom:5px}.battlebar .btn.small{min-height:34px;padding:6px 12px}
  #stageWrap{width:min(100%,calc((100vw - 58px)*16/9));width:min(100%,calc((100dvw - 58px)*16/9));margin:0 auto}
  #battleKeys{display:none}
@@ -156,6 +159,11 @@ input.code:focus{border-color:var(--cyan)}
    <button class="mode" id="m-local"><span class="tag g">同一键盘</span><div class="t">本地双人</div><div class="d">两个人共用一台电脑，1P 用 WASD+JKL，2P 用方向键+小键盘。</div></button>
    <button class="mode" id="m-ai"><span class="tag c">单人练习</span><div class="t">单人打电脑</div><div class="d">一个人也能打，电脑控制 2P。手机可用触屏按钮控制 1P。</div></button>
    <button class="mode" id="m-online"><span class="tag p">房间号联机</span><div class="t">联机对战</div><div class="d">创建房间生成 6 位房间号发给朋友，或输入房间号加入，异地实时对打。</div></button>
+  </div>
+  <div class="speedPanel"><span class="lab">游戏速度</span>
+   <div class="seg" id="speedSeg">
+    <button data-speed="slow">慢</button><button data-speed="normal" class="sel">正常</button><button data-speed="fast">快</button>
+   </div><span class="hint" id="speedHint">正常：新节奏，比之前略慢一点 · 联机以房主设置为准</span>
   </div>
   <div class="panel">
    <h2>操作说明</h2>
@@ -406,7 +414,7 @@ var CHARS=[
 MAPS.forEach(function(m){m.img=new Image();m.ok=false;m.img.onload=function(){m.ok=true};m.img.onerror=function(){m.ok=false};m.img.src=ASSETS[m.id];});
 document.getElementById("heroBg").src=ASSETS[MAPS[0].id];
 var G={mode:"local",screen:"menu",sel:[0,1],activeSlot:0,mapSel:0,ready:[false,false],
- peer:null,conn:null,roomCode:"",latency:null,battle:null,paused:false,touchOn:false,guestSnap:null,guestPrev:null,predOff:0,aiLevel:"normal",muted:false};
+ peer:null,conn:null,roomCode:"",latency:null,battle:null,paused:false,touchOn:false,guestSnap:null,guestPrev:null,predOff:0,aiLevel:"normal",speed:"normal",muted:false};
 function $(id){return document.getElementById(id)}
 function clamp(v,a,b){return v<a?a:v>b?b:v}
 function lerp(a,b,t){return a+(b-a)*t}
@@ -657,6 +665,21 @@ function setAiLevel(lv){if(!AI_LEVELS[lv])return;G.aiLevel=lv;
 document.querySelectorAll("#aiSeg button").forEach(function(b){
  b.onclick=function(){setAiLevel(b.getAttribute("data-ai"));sfx("select")};});
 function refreshAiPanel(){$("aiPanel").classList.toggle("on",G.mode==="ai")}
+/* game speed = uniform time scale over the whole simulation (movement, gravity,
+   attack wind-up/recovery, cooldowns, animation), so the pace changes as one.
+   "normal" is the new, slightly calmer pace. Online matches follow the host's
+   setting: the host runs the authoritative simulation, guests only interpolate. */
+var SPEED_LEVELS={
+ slow:{scale:0.72,hint:"慢：节奏更稳，适合手机上练连招 · 联机以房主设置为准"},
+ normal:{scale:0.88,hint:"正常：新节奏，比之前略慢一点 · 联机以房主设置为准"},
+ fast:{scale:1.04,hint:"快：接近之前的速度 · 联机以房主设置为准"}};
+function setSpeed(lv,save){if(!SPEED_LEVELS[lv])lv="normal";G.speed=lv;
+ document.querySelectorAll("#speedSeg button").forEach(function(b){b.classList.toggle("sel",b.getAttribute("data-speed")===lv)});
+ $("speedHint").textContent=SPEED_LEVELS[lv].hint;
+ if(save){try{localStorage.setItem("fighter-speed",lv)}catch(e){}}}
+document.querySelectorAll("#speedSeg button").forEach(function(b){
+ b.onclick=function(){setSpeed(b.getAttribute("data-speed"),true);sfx("select")};});
+(function(){var saved=null;try{saved=localStorage.getItem("fighter-speed")}catch(e){}setSpeed(saved,false)})();
 
 /* menu wiring */
 $("m-local").onclick=function(){G.mode="local";G.activeSlot=0;fadeTo(gotoChar)};
@@ -1849,11 +1872,27 @@ function updateTouchBtns(B){
  if(touchBtns.ult)touchBtns.ult.classList.toggle("dim",!full);
  if(touchBtns.awaken)touchBtns.awaken.classList.toggle("dim",!full||me.awakenT>0);
 }
-var lastTs=0;
+/* Fixed 60Hz logic steps fed by real elapsed time (accumulator): the game runs at
+   exactly the same speed on 60/90/120Hz screens instead of advancing per display
+   frame. Frame time is clamped so a stall (tab switch, jank) never fast-forwards,
+   and any backlog beyond 5 steps is dropped rather than spiralling. The speed
+   option scales how much game time each real second buys; hitstop/slow-mo inside
+   updateBattle keep working in game time. Guests skip the accumulator entirely:
+   their interpolation and input sending stay on real time, untouched. */
+var lastTs=0,simAcc=0,SIM_STEP=1/60;
 function loop(ts){
  requestAnimationFrame(loop);
- var dt=Math.min(0.033,(ts-lastTs)/1000||0.016);lastTs=ts;
- if(G.screen==="battle"&&G.battle&&!G.paused){updateBattle(dt);renderBattle()}
+ var frameDt=lastTs?Math.min(0.1,(ts-lastTs)/1000):SIM_STEP;lastTs=ts;
+ if(G.screen==="battle"&&G.battle&&!G.paused){
+  if(G.mode==="online-guest"){simAcc=0;updateBattle(Math.min(frameDt,0.05))}
+  else{
+   simAcc+=frameDt*(SPEED_LEVELS[G.speed]||SPEED_LEVELS.normal).scale;
+   var steps=0;
+   while(simAcc>=SIM_STEP&&steps<5){updateBattle(SIM_STEP);simAcc-=SIM_STEP;steps++}
+   if(steps>=5)simAcc=0;
+  }
+  renderBattle();
+ }else simAcc=0;
 }
 requestAnimationFrame(loop);
 /* ============ online: native WebRTC + multi-broker MQTT signaling (no CDN, no library) ============
